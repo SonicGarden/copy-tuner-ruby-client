@@ -4,9 +4,8 @@
   "repository": "https://github.com/SonicGarden/copy-tuner-ruby-client",
   "author": "SonicGarden",
   "license": "MIT",
-  "packageManager": "pnpm@11.9.0",
   "engines": {
-    "node": ">=24"
+    "node": ">=26"
   },
   "scripts": {
     "dev": "vite",
