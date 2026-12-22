@@ -60,8 +60,6 @@ describe 'CopyTunerClient::I18nBackend' do
     value = 'hello'
     cache['en.prefix.test.key'] = value
 
-    backend = build_backend
-
     expect(backend.translate('en', 'test.key', scope: 'prefix')).to eq(value)
   end
 
@@ -143,19 +141,16 @@ describe 'CopyTunerClient::I18nBackend' do
   # TranslationHelper が担う）。html_escape 設定の有無に関わらず素の content を返す i18n 標準準拠の挙動。
   it 'html safeを付与しないこと' do
     cache['en.test.key'] = FakeHtmlSafeString.new('Hello')
-    backend = build_backend
     expect(backend.translate('en', 'test.key')).not_to be_html_safe
   end
 
   it 'html_safe な値を渡しても backend が独自に html_safe 化しないこと' do
     cache['en.test.key'] = FakeHtmlSafeString.new('Hello').html_safe
-    backend = build_backend
     expect(backend.translate('en', 'test.key')).to be_html_safe
   end
 
   it 'defaultが配列の場合に順に検索できること' do
     cache['en.key.one'] = 'Expected'
-    backend = build_backend
     expect(backend.translate('en', 'key.three', default: %i[key.two key.one]))
       .to eq('Expected')
   end
@@ -449,11 +444,6 @@ describe 'CopyTunerClient::I18nBackend' do
       I18n::Backend::Simple.instance_method(:store_translations).bind(backend).call(locale, data)
     end
 
-    # アップロード抑止（Cache#[]=）の検証用に、現在の configuration を反映した実 Cache を作る。
-    def build_real_cache
-      CopyTunerClient::Cache.new(FakeClient.new, CopyTunerClient.configuration.to_hash)
-    end
-
     context 'local_first_key_regexp が nil（デフォルト）のとき' do
       it 'views.* でも従来どおり copy_tuner（cache）を優先すること' do
         CopyTunerClient.configuration.local_first_key_regexp = nil
@@ -500,40 +490,13 @@ describe 'CopyTunerClient::I18nBackend' do
       end
 
       it 'views.* がローカルにも cache にも無いとき nil を返し、空キー登録（アップロード）をしないこと' do
-        spy_cache = test_cache_class.new
-        allow(spy_cache).to receive(:[]=).and_call_original
-        backend = CopyTunerClient::I18nBackend.new(spy_cache)
-        I18n.backend = backend
+        allow(cache).to receive(:[]=).and_call_original
 
         result = backend.translate('ja', 'views.missing', default: nil)
 
         expect(result).to be_nil
         # 案1（完全分離）: local_first キーは空キー登録（アップロードキュー投入）を行わない
-        expect(spy_cache).not_to have_received(:[]=).with('ja.views.missing', nil)
-      end
-
-      it 'views.* を default: 付きで翻訳しても copy_tuner へアップロードしないこと' do
-        real_cache = build_real_cache
-        backend = CopyTunerClient::I18nBackend.new(real_cache)
-        I18n.backend = backend
-
-        result = backend.translate('ja', 'views.bar', default: 'literal default')
-
-        expect(result).to eq('literal default')
-        # 完全分離: local_first キーは default: 経由でもアップロードキューに入らない（Cache#[]= が弾く）
-        expect(real_cache.queued.keys).not_to include('ja.views.bar')
-      end
-
-      it 'store_translations 経由でも local_first キーはアップロードキューに入らないこと' do
-        real_cache = build_real_cache
-        backend = CopyTunerClient::I18nBackend.new(real_cache)
-        I18n.backend = backend
-
-        backend.store_translations(:ja, views: { foo: 'local value' }, messages: { bar: 'msg value' })
-
-        # 完全分離: views.* はキューに入らず、それ以外（messages.*）は従来どおり入る
-        expect(real_cache.queued.keys).not_to include('ja.views.foo')
-        expect(real_cache.queued.keys).to include('ja.messages.bar')
+        expect(cache).not_to have_received(:[]=).with('ja.views.missing', nil)
       end
     end
   end

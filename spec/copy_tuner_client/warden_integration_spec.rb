@@ -27,13 +27,11 @@ describe 'throw :warden と CopyrayMiddleware の位置関係' do # rubocop:disa
   # NOTE: authenticate_user! 失敗を模す。throw :warden するとこの @app.call(env) は正常リターンせず、
   # CopyrayMiddleware が内側にあると Rewriter.rewrite が実行されない。
   let(:throwing_app) { ->(_env) { throw :warden } }
-  let(:failure_status) { 200 }
-  let(:failure_app) do
-    ->(_env) do
-      [failure_status, { 'Content-Type' => 'text/html' }, [failure_body]]
-    end
-  end
   let(:failure_body) { "<html><body><p>#{marker('devise.failure.unauthenticated')}Please sign in</p></body></html>" }
+
+  def build_failure_app(status: 200)
+    ->(_env) { [status, { 'Content-Type' => 'text/html' }, [failure_body]] }
+  end
 
   before do
     CopyTunerClient.configure do |configuration|
@@ -52,7 +50,7 @@ describe 'throw :warden と CopyrayMiddleware の位置関係' do # rubocop:disa
     it 'マーカー ⟦CT: がレスポンスに残る（不具合の記録）' do
       copyray = CopyTunerClient::CopyrayMiddleware.new(throwing_app)
       stub_append_js(copyray)
-      warden = FakeWarden.new(copyray, failure_app)
+      warden = FakeWarden.new(copyray, build_failure_app)
 
       _status, _headers, response = warden.call({})
       result = response.join
@@ -63,7 +61,7 @@ describe 'throw :warden と CopyrayMiddleware の位置関係' do # rubocop:disa
 
   context '外側構成（CopyrayMiddleware が Warden より外側）のとき' do
     it 'マーカーが消え data-copyray-key に変換される' do
-      warden = FakeWarden.new(throwing_app, failure_app)
+      warden = FakeWarden.new(throwing_app, build_failure_app)
       copyray = CopyTunerClient::CopyrayMiddleware.new(warden)
       stub_append_js(copyray)
 
@@ -75,12 +73,8 @@ describe 'throw :warden と CopyrayMiddleware の位置関係' do # rubocop:disa
     end
 
     context 'failure app が 422 を返すとき（Devise.responder.error_status = :unprocessable_entity 相当）' do
-      let(:unprocessable_failure_app) do
-        ->(_env) { [422, { 'Content-Type' => 'text/html' }, [failure_body]] }
-      end
-
       it 'マーカーが消え data-copyray-key に変換される' do
-        warden = FakeWarden.new(throwing_app, unprocessable_failure_app)
+        warden = FakeWarden.new(throwing_app, build_failure_app(status: 422))
         copyray = CopyTunerClient::CopyrayMiddleware.new(warden)
         stub_append_js(copyray)
 

@@ -29,81 +29,83 @@ describe CopyTunerClient::HelperExtension do
     @controller_class ||= Struct.new(:request)
   end
 
-  # NOTE: hook_translation_helper は渡されたモジュール自体を破壊的に変更する（alias_method 等）ため、
-  # view に include するモジュールと hook_translation_helper に渡すモジュールは同一オブジェクトである必要がある。
-  def keyword_arguments_helper
-    @keyword_arguments_helper ||=
-      Module.new do
-        attr_accessor :controller
+  describe '#translate' do
+    # NOTE: hook_translation_helper は渡されたモジュール自体を破壊的に変更する（alias_method 等）ため、
+    # view に include するモジュールと hook_translation_helper に渡すモジュールは同一オブジェクトである必要がある。
+    def keyword_arguments_helper
+      @keyword_arguments_helper ||=
+        Module.new do
+          attr_accessor :controller
 
-        # NOTE: ActionView の TranslationHelper を模し、.html/_html キーのみ html_safe な訳文を返す。
-        # マーカーは平文・html_safe どちらにも注入されるが、html_safe フラグの引き継ぎを検証できるよう両方返し分ける。
-        define_method(:translate) do |key, **options|
-          source = "Hello, #{options[:name]}"
-          key.to_s.end_with?('.html', '_html') ? source.html_safe : source
+          # NOTE: ActionView の TranslationHelper を模し、.html/_html キーのみ html_safe な訳文を返す。
+          # マーカーは平文・html_safe どちらにも注入されるが、html_safe フラグの引き継ぎを検証できるよう両方返し分ける。
+          define_method(:translate) do |key, **options|
+            source = "Hello, #{options[:name]}"
+            key.to_s.end_with?('.html', '_html') ? source.html_safe : source
+          end
         end
+    end
+
+    # NOTE: 実 HTML 描画では controller が存在し request.format が html になるため、
+    # デフォルトはそれを再現した controller を持たせておく。
+    let(:view) do
+      Class.new.include(keyword_arguments_helper).new.tap do |v|
+        v.controller = controller_class.new(injectable_request)
       end
-  end
-
-  # NOTE: 実 HTML 描画では controller が存在し request.format が html になるため、
-  # デフォルトはそれを再現した controller を持たせておく。
-  let(:view) do
-    Class.new.include(keyword_arguments_helper).new.tap do |v|
-      v.controller = controller_class.new(injectable_request)
-    end
-  end
-
-  before do
-    # NOTE: helper_extension が参照する CopyTunerClient::Rails は engine への依存があり
-    # 単体 spec では require できず、controller_of_rails_engine? も ::Rails::Engine への
-    # 依存があり単体 spec では評価できないため、この spec の関心（注入ガード）に絞って
-    # 常に false を返すフェイクモジュールに差し替える。
-    fake_rails_module = Module.new { def self.controller_of_rails_engine?(_controller) = false }
-    define_constant('CopyTunerClient::Rails', fake_rails_module)
-    described_class.hook_translation_helper(keyword_arguments_helper, middleware_enabled: true)
-  end
-
-  it 'works with keyword argument method' do
-    expect(view.translate('some.key_html', name: 'World')).to eq '⟦CT:some.key_html⟧Hello, World'
-  end
-
-  it 'injects the marker into a plain (non html_safe) translation, keeping it non html_safe' do
-    result = view.translate('some.key', name: 'World')
-    expect(result).to eq '⟦CT:some.key⟧Hello, World'
-    expect(result).not_to be_html_safe
-  end
-
-  it 'keeps the html_safe flag for an _html key so the body is not re-escaped' do
-    expect(view.translate('some.key_html', name: 'World')).to be_html_safe
-  end
-
-  it 'does not inject the overlay marker for a local_first key' do
-    CopyTunerClient.configuration.local_first_key_regexp = /\Aviews\./
-    expect(view.translate('views.foo', name: 'World')).to eq 'Hello, World'
-  end
-
-  # NOTE: 注入可否の判定そのものは Copyray.injectable? の spec で検証済みなので、
-  # ここでは translate がその結果に従うことだけを見る。
-  context '注入ガード' do
-    it 'Copyray.injectable? が true のときマーカーを注入する' do
-      allow(CopyTunerClient::Copyray).to receive(:injectable?).with(view.controller).and_return(true)
-      expect(view.translate('some.key', name: 'World')).to eq '⟦CT:some.key⟧Hello, World'
     end
 
-    it 'Copyray.injectable? が false のときマーカーを注入しない' do
-      allow(CopyTunerClient::Copyray).to receive(:injectable?).with(view.controller).and_return(false)
-      expect(view.translate('some.key', name: 'World')).to eq 'Hello, World'
+    before do
+      # NOTE: helper_extension が参照する CopyTunerClient::Rails は engine への依存があり
+      # 単体 spec では require できず、controller_of_rails_engine? も ::Rails::Engine への
+      # 依存があり単体 spec では評価できないため、この spec の関心（注入ガード）に絞って
+      # 常に false を返すフェイクモジュールに差し替える。
+      fake_rails_module = Module.new { def self.controller_of_rails_engine?(_controller) = false }
+      define_constant('CopyTunerClient::Rails', fake_rails_module)
+      described_class.hook_translation_helper(keyword_arguments_helper, middleware_enabled: true)
     end
-  end
 
-  # NOTE: マーカー注入を抑止する非 HTML 経路でも、default 引数による初期値登録（I18n.t 呼び出し）は
-  # 維持されなければならない。注入ガードが初期値登録まで巻き添えで止めていないことを保証する。
-  context 'default value registration' do
-    it 'registers the default value even when the marker is not injected' do
-      view.controller = controller_class.new(injectable_request(:json))
-      allow(I18n).to receive(:t)
-      view.translate('some.key', name: 'World', default: 'Default')
-      expect(I18n).to have_received(:t).with('some.key', hash_including(default: 'Default'))
+    it 'works with keyword argument method' do
+      expect(view.translate('some.key_html', name: 'World')).to eq '⟦CT:some.key_html⟧Hello, World'
+    end
+
+    it 'injects the marker into a plain (non html_safe) translation, keeping it non html_safe' do
+      result = view.translate('some.key', name: 'World')
+      expect(result).to eq '⟦CT:some.key⟧Hello, World'
+      expect(result).not_to be_html_safe
+    end
+
+    it 'keeps the html_safe flag for an _html key so the body is not re-escaped' do
+      expect(view.translate('some.key_html', name: 'World')).to be_html_safe
+    end
+
+    it 'does not inject the overlay marker for a local_first key' do
+      CopyTunerClient.configuration.local_first_key_regexp = /\Aviews\./
+      expect(view.translate('views.foo', name: 'World')).to eq 'Hello, World'
+    end
+
+    # NOTE: 注入可否の判定そのものは Copyray.injectable? の spec で検証済みなので、
+    # ここでは translate がその結果に従うことだけを見る。
+    context '注入ガード' do
+      it 'Copyray.injectable? が true のときマーカーを注入する' do
+        allow(CopyTunerClient::Copyray).to receive(:injectable?).with(view.controller).and_return(true)
+        expect(view.translate('some.key', name: 'World')).to eq '⟦CT:some.key⟧Hello, World'
+      end
+
+      it 'Copyray.injectable? が false のときマーカーを注入しない' do
+        allow(CopyTunerClient::Copyray).to receive(:injectable?).with(view.controller).and_return(false)
+        expect(view.translate('some.key', name: 'World')).to eq 'Hello, World'
+      end
+    end
+
+    # NOTE: マーカー注入を抑止する非 HTML 経路でも、default 引数による初期値登録（I18n.t 呼び出し）は
+    # 維持されなければならない。注入ガードが初期値登録まで巻き添えで止めていないことを保証する。
+    context 'default value registration' do
+      it 'registers the default value even when the marker is not injected' do
+        view.controller = controller_class.new(injectable_request(:json))
+        allow(I18n).to receive(:t)
+        view.translate('some.key', name: 'World', default: 'Default')
+        expect(I18n).to have_received(:t).with('some.key', hash_including(default: 'Default'))
+      end
     end
   end
 
@@ -135,10 +137,11 @@ describe CopyTunerClient::HelperExtension do
         end
       end
     end
-    let(:env) { { CopyTunerClient::Copyray::ENV_KEY => true } }
-    let(:controller) { base_class.new(request_class.new(format_class.new(:html), env)) }
 
     context 'middleware_enabled が true のとき' do
+      let(:env) { { CopyTunerClient::Copyray::ENV_KEY => true } }
+      let(:controller) { base_class.new(request_class.new(format_class.new(:html), env)) }
+
       before { described_class.hook_render_to_string(base_class, middleware_enabled: true) }
 
       it '実行中は env からフラグが外れる' do
@@ -171,19 +174,25 @@ describe CopyTunerClient::HelperExtension do
         controller.render_to_string
         expect(env).not_to have_key(CopyTunerClient::Copyray::ENV_KEY)
       end
-
-      it 'request が nil でも落ちない' do
-        controller = base_class.new(nil)
-        expect(controller.render_to_string).to eq 'rendered'
-      end
     end
 
     context 'middleware_enabled が false のとき' do
-      before { described_class.hook_render_to_string(base_class, middleware_enabled: false) }
-
       it 'フックせず実行中もフラグが残る' do
+        described_class.hook_render_to_string(base_class, middleware_enabled: false)
+        controller = base_class.new(injectable_request)
+
         controller.render_to_string
+
         expect(controller.recorded).to eq [true]
+      end
+    end
+
+    context 'request が nil のとき' do
+      it 'middleware_enabled が true でも落ちない' do
+        described_class.hook_render_to_string(base_class, middleware_enabled: true)
+        controller = base_class.new(nil)
+
+        expect(controller.render_to_string).to eq 'rendered'
       end
     end
   end
