@@ -4,7 +4,6 @@ describe CopyTunerClient::ProcessGuard do
   include DefinesConstants
 
   let!(:original_process_name) { $PROGRAM_NAME }
-  let(:cache) { instance_double(CopyTunerClient::Cache, flush: nil) }
   let(:poller) { instance_double(CopyTunerClient::Poller, start: nil) }
 
   after do
@@ -14,7 +13,7 @@ describe CopyTunerClient::ProcessGuard do
   def build_process_guard(options = {})
     preserve_exit_hook = options.delete(:preserve_exit_hook)
     options[:logger] ||= FakeLogger.new
-    options[:cache]  ||= cache
+    options[:cache]  ||= instance_double(CopyTunerClient::Cache, flush: nil)
     process_guard = CopyTunerClient::ProcessGuard.new(options[:cache], poller, options)
     allow(process_guard).to receive(:register_exit_hooks) unless preserve_exit_hook
     process_guard

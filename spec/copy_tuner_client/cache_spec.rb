@@ -12,6 +12,12 @@ describe 'CopyTunerClient::Cache' do
     cache
   end
 
+  def build_downloaded_cache
+    cache = build_cache
+    cache.download
+    cache
+  end
+
   it 'ダウンロードしたデータにアクセスできること' do
     client['en.test.key']       = 'expected'
     client['en.test.other_key'] = 'expected'
@@ -223,6 +229,32 @@ describe 'CopyTunerClient::Cache' do
     expect(cache['en.test.key']).to be_nil
   end
 
+  # NOTE: I18nBackend の書き込みはすべて Cache#[]= を通るため、どの経路でもここで抑止される。
+  describe 'I18nBackend 経由で local_first キーを書き込む場合' do
+    before { CopyTunerClient.configuration.local_first_key_regexp = /\Aviews\./ }
+
+    it 'views.* を default: 付きで翻訳しても copy_tuner へアップロードしないこと' do
+      cache = CopyTunerClient::Cache.new(client, CopyTunerClient.configuration.to_hash)
+      backend = CopyTunerClient::I18nBackend.new(cache)
+
+      result = backend.translate('ja', 'views.bar', default: 'literal default')
+
+      expect(result).to eq('literal default')
+      expect(cache.queued.keys).not_to include('ja.views.bar')
+    end
+
+    it 'store_translations 経由でも local_first キーはアップロードキューに入らないこと' do
+      cache = CopyTunerClient::Cache.new(client, CopyTunerClient.configuration.to_hash)
+      backend = CopyTunerClient::I18nBackend.new(cache)
+
+      backend.store_translations(:ja, views: { foo: 'local value' }, messages: { bar: 'msg value' })
+
+      # 完全分離: views.* はキューに入らず、それ以外（messages.*）は従来どおり入る
+      expect(cache.queued.keys).not_to include('ja.views.foo')
+      expect(cache.queued.keys).to include('ja.messages.bar')
+    end
+  end
+
   describe 'ミューテックスがロックされている場合' do
     RSpec::Matchers.define :finish_after_unlocking do |mutex|
       match do |thread|
@@ -287,26 +319,20 @@ describe 'CopyTunerClient::Cache' do
   end
 
   describe '#to_tree_hash' do
-    subject(:tree_hash) { cache.to_tree_hash }
-
-    let(:cache) do
-      cache = build_cache
-      cache.download
-      cache
-    end
-
     it 'データがない場合は空ハッシュを返すこと' do
+      tree_hash = build_downloaded_cache.to_tree_hash
+
       expect(tree_hash).to eq({})
     end
 
     context 'フラットなキーの場合' do
-      before do
+      it 'ツリー構造に変換されること' do
         client['ja.views.hoge'] = 'test'
         client['ja.views.fuga'] = 'test2'
         client['en.hello'] = 'world'
-      end
 
-      it 'ツリー構造に変換されること' do
+        tree_hash = build_downloaded_cache.to_tree_hash
+
         expect(tree_hash).to eq({
                                   'ja' => {
                                     'views' => {
@@ -322,14 +348,14 @@ describe 'CopyTunerClient::Cache' do
     end
 
     context '複雑なネスト構造の場合' do
-      before do
+      it '正しいツリー構造になること' do
         client['ja.views.users.index'] = 'user index'
         client['ja.views.users.show'] = 'user show'
         client['ja.views.posts.index'] = 'post index'
         client['en.common.buttons.save'] = 'Save'
-      end
 
-      it '正しいツリー構造になること' do
+        tree_hash = build_downloaded_cache.to_tree_hash
+
         expect(tree_hash).to eq({
                                   'ja' => {
                                     'views' => {
@@ -395,15 +421,8 @@ describe 'CopyTunerClient::Cache' do
   end
 
   describe '#export' do
-    subject(:export_result) { cache.export }
-
-    let(:cache) do
-      cache = build_cache
-      cache.download
-      cache
-    end
-
     it 'トップレベル定数から呼び出せること' do
+      cache = build_downloaded_cache
       CopyTunerClient.configure do |config|
         config.project_id = 1
         config.cache = cache
@@ -415,16 +434,16 @@ describe 'CopyTunerClient::Cache' do
     end
 
     it 'blurbキーがない場合はyamlを返さないこと' do
-      expect(export_result).to be_nil
+      expect(build_downloaded_cache.export).to be_nil
     end
 
     context '1階層のblurbキーがある場合' do
-      before do
+      it 'キーと値をyamlとして返すこと' do
         client['key']       = 'test value'
         client['other_key'] = 'other test value'
-      end
 
-      it { is_expected.to eq "---\nkey: test value\nother_key: other test value\n" }
+        expect(build_downloaded_cache.export).to eq "---\nkey: test value\nother_key: other test value\n"
+      end
     end
   end
 end

@@ -5,7 +5,6 @@ describe CopyTunerClient::PrefixedLogger do
 
   let(:output_logger) { FakeLogger.new }
   let(:prefix) { '** NOTICE:' }
-  let(:thread_info) { "[P:#{Process.pid}] [T:#{Thread.current.object_id}]" }
 
   it 'provides the prefix' do
     expect(prefixed_logger.prefix).to eq(prefix)
@@ -17,6 +16,7 @@ describe CopyTunerClient::PrefixedLogger do
 
   %i[debug info warn error fatal].each do |level|
     it "prefixes #{level} log messages" do
+      thread_info = "[P:#{Process.pid}] [T:#{Thread.current.object_id}]"
       message = 'hello'
       prefixed_logger.public_send(level, message)
 

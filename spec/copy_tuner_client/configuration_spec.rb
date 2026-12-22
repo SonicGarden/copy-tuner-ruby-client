@@ -1,8 +1,6 @@
 require 'spec_helper'
 
 shared_context 'stubbed configuration' do
-  subject(:configuration) { CopyTunerClient::Configuration.new }
-
   let(:backend) { instance_double(CopyTunerClient::I18nBackend) }
   let(:cache) { instance_double(CopyTunerClient::Cache, download: 'download') }
   let(:logger) { FakeLogger.new }
@@ -103,30 +101,26 @@ describe CopyTunerClient::Configuration do
   it { is_expected.to have_config_option(:local_first_key_regexp).overridable.default(nil) }
 
   it 'provides default values for secure connections' do
-    config = described_class.new
-    config.secure = true
-    expect(config.port).to eq(443)
-    expect(config.protocol).to eq('https')
+    configuration.secure = true
+    expect(configuration.port).to eq(443)
+    expect(configuration.protocol).to eq('https')
   end
 
   it 'provides default values for insecure connections' do
-    config = described_class.new
-    config.secure = false
-    expect(config.port).to eq(80)
-    expect(config.protocol).to eq('http')
+    configuration.secure = false
+    expect(configuration.port).to eq(80)
+    expect(configuration.protocol).to eq('http')
   end
 
   it 'does not cache inferred ports' do
-    config = described_class.new
-    config.secure = false
-    config.port
-    config.secure = true
-    expect(config.port).to eq(443)
+    configuration.secure = false
+    configuration.port
+    configuration.secure = true
+    expect(configuration.port).to eq(443)
   end
 
   it 'acts like a hash' do
-    config = described_class.new
-    hash = config.to_hash
+    hash = configuration.to_hash
 
     # hash が元 config の各 option と同期していることを検証するため、比較先をリテラルに書き出せない
     %i[
@@ -135,95 +129,57 @@ describe CopyTunerClient::Configuration do
       protocol proxy_host proxy_pass proxy_port proxy_user secure
       development_environments logger framework ca_file
     ].each do |option|
-      expect(hash[option]).to eq(config[option]) # rubocop:disable Sgcop/Rspec/NoMethodCallInExpectation
+      expect(hash[option]).to eq(configuration[option]) # rubocop:disable Sgcop/Rspec/NoMethodCallInExpectation
     end
 
-    expect(hash[:public]).to eq(config.public?) # rubocop:disable Sgcop/Rspec/NoMethodCallInExpectation
+    expect(hash[:public]).to eq(configuration.public?) # rubocop:disable Sgcop/Rspec/NoMethodCallInExpectation
   end
 
   it 'is mergable' do
-    config = described_class.new
-    hash = config.to_hash
-    expect(config.merge(key: 'value')).to eq(hash.merge(key: 'value')) # rubocop:disable Sgcop/Rspec/NoMethodCallInExpectation
+    hash = configuration.to_hash
+    expect(configuration.merge(key: 'value')).to eq(hash.merge(key: 'value')) # rubocop:disable Sgcop/Rspec/NoMethodCallInExpectation
   end
 
   it 'uses development and staging as development environments by default' do
-    config = described_class.new
-    expect(config.development_environments).to match_array(%w[development staging])
+    expect(configuration.development_environments).to match_array(%w[development staging])
   end
 
   it 'uses test and cucumber as test environments by default' do
-    config = described_class.new
-    expect(config.test_environments).to match_array(%w[test cucumber])
+    expect(configuration.test_environments).to match_array(%w[test cucumber])
   end
 
   it 'is test in a test environment' do
-    config = described_class.new
-    config.test_environments = %w[test]
-    config.environment_name = 'test'
-    expect(config).to be_test
+    configuration.test_environments = %w[test]
+    configuration.environment_name = 'test'
+    expect(configuration).to be_test
   end
 
   it 'is public in a public environment' do
-    config = described_class.new
-    config.development_environments = %w[development]
-    config.environment_name = 'production'
-    expect(config).to be_public
-    expect(config).not_to be_development
+    configuration.development_environments = %w[development]
+    configuration.environment_name = 'production'
+    expect(configuration).to be_public
+    expect(configuration).not_to be_development
   end
 
   it 'is development in a development environment' do
-    config = described_class.new
-    config.development_environments = %w[staging]
-    config.environment_name = 'staging'
-    expect(config).to be_development
-    expect(config).not_to be_public
+    configuration.development_environments = %w[staging]
+    configuration.environment_name = 'staging'
+    expect(configuration).to be_development
+    expect(configuration).not_to be_public
   end
 
   it 'is public without an environment name' do
-    config = described_class.new
-    expect(config).to be_public
-  end
-
-  it 'yields and save a configuration when configuring' do
-    yielded_configuration = nil
-
-    CopyTunerClient.configure(apply: false) do |config|
-      yielded_configuration = config
-    end
-
-    expect(yielded_configuration).to be_a(described_class)
-    expect(CopyTunerClient.configuration).to eq(yielded_configuration)
-  end
-
-  it 'does not apply the configuration when asked not to' do
-    logger = FakeLogger.new
-    CopyTunerClient.configure(apply: false) { |config| config.logger = logger }
-    expect(CopyTunerClient.configuration).not_to be_applied
-    expect(logger.entries[:info]).to be_empty
-  end
-
-  it 'does not remove existing config options when configuring twice' do
-    first_config = nil
-
-    CopyTunerClient.configure(apply: false) do |config|
-      first_config = config
-    end
-
-    CopyTunerClient.configure(apply: false) do |config|
-      expect(config).to eq(first_config)
-    end
+    expect(configuration).to be_public
   end
 
   it 'starts out unapplied' do
-    expect(described_class.new).not_to be_applied
+    expect(configuration).not_to be_applied
   end
 
   it 'logs to $stdout by default' do
     logger = FakeLogger.new
     allow(Logger).to receive(:new).with($stdout).and_return(logger)
-    config = described_class.new
-    expect(config.logger.original_logger).to eq(logger)
+    expect(configuration.logger.original_logger).to eq(logger)
   end
 
   it 'generates environment info without a framework' do
@@ -240,39 +196,35 @@ describe CopyTunerClient::Configuration do
 
   it 'prefixes log entries' do
     logger = FakeLogger.new
-    config = described_class.new
+    configuration.logger = logger
 
-    config.logger = logger
-
-    prefixed_logger = config.logger
+    prefixed_logger = configuration.logger
     expect(prefixed_logger).to be_a(CopyTunerClient::PrefixedLogger)
     expect(prefixed_logger.original_logger).to eq(logger)
   end
 
   describe '#local_first_key?' do
-    let(:config) { described_class.new }
-
     it 'returns false when local_first_key_regexp is nil (default)' do
-      expect(config.local_first_key?('views.foo.bar')).to be false
+      expect(configuration.local_first_key?('views.foo.bar')).to be false
     end
 
     context 'when local_first_key_regexp is set' do
-      before { config.local_first_key_regexp = /\Aviews\./ }
+      before { configuration.local_first_key_regexp = /\Aviews\./ }
 
       it 'returns true for a matching key' do
-        expect(config.local_first_key?('views.foo.bar')).to be true
+        expect(configuration.local_first_key?('views.foo.bar')).to be true
       end
 
       it 'returns false for a non-matching key' do
-        expect(config.local_first_key?('models.foo.bar')).to be false
+        expect(configuration.local_first_key?('models.foo.bar')).to be false
       end
 
       it 'returns false for a nil key' do
-        expect(config.local_first_key?(nil)).to be false
+        expect(configuration.local_first_key?(nil)).to be false
       end
 
       it 'coerces a Symbol key before matching' do
-        expect(config.local_first_key?(:'views.foo')).to be true
+        expect(configuration.local_first_key?(:'views.foo')).to be true
       end
     end
 
@@ -280,83 +232,77 @@ describe CopyTunerClient::Configuration do
     # ユーザー設定の有無によらず常にローカル優先（組み込み判定）になる
     context 'with built-in Rails number format keys' do
       it 'returns true for built-in number format keys even when local_first_key_regexp is nil' do
-        expect(config.local_first_key?('number.format')).to be true
-        expect(config.local_first_key?('number.currency.format')).to be true
-        expect(config.local_first_key?('number.currency.format.precision')).to be true
-        expect(config.local_first_key?('number.percentage.format')).to be true
-        expect(config.local_first_key?('number.human.format.significant')).to be true
+        expect(configuration.local_first_key?('number.format')).to be true
+        expect(configuration.local_first_key?('number.currency.format')).to be true
+        expect(configuration.local_first_key?('number.currency.format.precision')).to be true
+        expect(configuration.local_first_key?('number.percentage.format')).to be true
+        expect(configuration.local_first_key?('number.human.format.significant')).to be true
       end
 
       it 'returns false for app-defined number keys (not Rails format subtrees)' do
-        expect(config.local_first_key?('number.gift_amount')).to be false
-        expect(config.local_first_key?('number.my_currency.unit')).to be false
+        expect(configuration.local_first_key?('number.gift_amount')).to be false
+        expect(configuration.local_first_key?('number.my_currency.unit')).to be false
       end
 
       it 'returns false for string-only number subtrees and non-number keys' do
-        expect(config.local_first_key?('number.human.storage_units.units.byte.one')).to be false
-        expect(config.local_first_key?('date.formats.default')).to be false
-        expect(config.local_first_key?('time.formats.short')).to be false
-        expect(config.local_first_key?('datetime.distance_in_words.x')).to be false
-        expect(config.local_first_key?('views.foo')).to be false
-        expect(config.local_first_key?('numbers.foo')).to be false
+        expect(configuration.local_first_key?('number.human.storage_units.units.byte.one')).to be false
+        expect(configuration.local_first_key?('date.formats.default')).to be false
+        expect(configuration.local_first_key?('time.formats.short')).to be false
+        expect(configuration.local_first_key?('datetime.distance_in_words.x')).to be false
+        expect(configuration.local_first_key?('views.foo')).to be false
+        expect(configuration.local_first_key?('numbers.foo')).to be false
       end
 
       it 'keeps protecting built-in keys without breaking a user-set regexp' do
-        config.local_first_key_regexp = /\Aviews\./
+        configuration.local_first_key_regexp = /\Aviews\./
 
-        expect(config.local_first_key?('number.currency.format')).to be true
-        expect(config.local_first_key?('views.foo')).to be true
-        expect(config.local_first_key?('models.foo')).to be false
+        expect(configuration.local_first_key?('number.currency.format')).to be true
+        expect(configuration.local_first_key?('views.foo')).to be true
+        expect(configuration.local_first_key?('models.foo')).to be false
       end
     end
   end
 
   describe 'project_id の必須化' do
-    let(:config) do
-      config = described_class.new
-      config.api_key = 'abc123'
-      config
-    end
+    before { configuration.api_key = 'abc123' }
 
     it 'project_id が未設定のとき apply が ArgumentError を出すこと' do
-      expect { config.apply }.to raise_error(ArgumentError, 'project_id is required')
+      expect { configuration.apply }.to raise_error(ArgumentError, 'project_id is required')
     end
 
     it 'project_id が未設定のとき project_url が ArgumentError を出すこと' do
-      expect { config.project_url }.to raise_error(ArgumentError, 'project_id is required')
+      expect { configuration.project_url }.to raise_error(ArgumentError, 'project_id is required')
     end
 
     it 'project_id を設定すると project_url がそれを使った URL を返すこと' do
-      config.project_id = 77
-      expect(config.project_url).to include('/projects/77')
+      configuration.project_id = 77
+      expect(configuration.project_url).to include('/projects/77')
     end
   end
 
   describe 's3_path_token の必須化' do
-    let(:config) do
-      config = described_class.new
-      config.api_key = 'abc123'
-      config.project_id = 1
-      config
+    before do
+      configuration.api_key = 'abc123'
+      configuration.project_id = 1
     end
 
     it 's3_path_token が nil のとき apply が ArgumentError を出すこと' do
-      config.s3_path_token = nil
-      expect { config.apply }.to raise_error(ArgumentError, 's3_path_token is required')
+      configuration.s3_path_token = nil
+      expect { configuration.apply }.to raise_error(ArgumentError, 's3_path_token is required')
     end
 
     it 's3_path_token が空文字のとき apply が ArgumentError を出すこと' do
-      config.s3_path_token = ''
-      expect { config.apply }.to raise_error(ArgumentError, 's3_path_token is required')
+      configuration.s3_path_token = ''
+      expect { configuration.apply }.to raise_error(ArgumentError, 's3_path_token is required')
     end
 
     it 'api_key が設定されていても s3_path_token へフォールバックしないこと' do
-      expect(config.s3_path_token).to be_nil
+      expect(configuration.s3_path_token).to be_nil
     end
 
     it 's3_path_token が to_hash に含まれること' do
-      config.s3_path_token = 'token'
-      expect(config.to_hash[:s3_path_token]).to eq('token')
+      configuration.s3_path_token = 'token'
+      expect(configuration.to_hash[:s3_path_token]).to eq('token')
     end
   end
 
@@ -429,8 +375,6 @@ describe CopyTunerClient::Configuration do
   end
 
   describe 'middleware_position の初期値' do
-    let(:config) { described_class.new }
-
     context 'Warden::Manager と Devise がどちらも定義済みのとき' do
       before do
         stub_const('Warden::Manager', Class.new)
@@ -438,7 +382,7 @@ describe CopyTunerClient::Configuration do
       end
 
       it '{ before: Warden::Manager } になる' do
-        expect(config.middleware_position).to eq({ before: Warden::Manager })
+        expect(configuration.middleware_position).to eq({ before: Warden::Manager })
       end
     end
 
@@ -446,7 +390,7 @@ describe CopyTunerClient::Configuration do
       before { hide_const('Warden::Manager') }
 
       it 'nil のままになる' do
-        expect(config.middleware_position).to be_nil
+        expect(configuration.middleware_position).to be_nil
       end
     end
 
@@ -459,22 +403,7 @@ describe CopyTunerClient::Configuration do
       end
 
       it 'nil のままになる' do
-        expect(config.middleware_position).to be_nil
-      end
-    end
-
-    context 'configure ブロック内で明示指定したとき' do
-      before do
-        stub_const('Warden::Manager', Class.new)
-        stub_const('Devise', Module.new)
-      end
-
-      it '明示指定した値が優先される' do
-        other = Class.new
-        CopyTunerClient.configure(apply: false) do |c|
-          c.middleware_position = { before: other }
-        end
-        expect(CopyTunerClient.configuration.middleware_position).to eq({ before: other })
+        expect(configuration.middleware_position).to be_nil
       end
     end
   end

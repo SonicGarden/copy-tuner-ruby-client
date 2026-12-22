@@ -12,25 +12,21 @@ describe CopyTunerClient::RequestSync do
   end
 
   context 'interval が 0 の場合' do
-    subject(:request_sync) { described_class.new(app, poller:, cache:, interval: 0) }
-
-    let(:env) { 'env' }
-
     it 'invokes the upstream app' do
-      result = request_sync.call(env)
-      expect(app).to have_received(:call).with(env)
+      request_sync = described_class.new(app, poller:, cache:, interval: 0)
+
+      result = request_sync.call('env')
+
+      expect(app).to have_received(:call).with('env')
       expect(result).to eq(response)
     end
   end
 
   context 'when serving assets' do
-    subject(:request_sync) { described_class.new(app, poller:, cache:, interval: 0) }
-
-    let(:env) do
-      { 'PATH_INFO' => '/assets/choper.png' }
-    end
-
     it "don't start sync" do
+      request_sync = described_class.new(app, poller:, cache:, interval: 0)
+      env = { 'PATH_INFO' => '/assets/choper.png' }
+
       request_sync.call(env)
       request_sync.call(env)
 
