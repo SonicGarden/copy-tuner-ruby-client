@@ -223,6 +223,20 @@ describe CopyTunerClient::Copyray::Rewriter do
       end
     end
 
+    context '改行なしで並ぶ要素を含む場合' do
+      let(:list) { "<ul><li>#{marker('a.b')}1</li><li>2</li></ul>" }
+      let(:html) { "<html><body>#{list}</body></html>" }
+      let(:rewritten_list) { '<ul><li data-copyray-key="a.b">1</li><li>2</li></ul>' }
+
+      it '完全な HTML 文書では要素の間に空白を足さない' do
+        expect(result).to include("<body>#{rewritten_list}</body>")
+      end
+
+      it 'fragment: true の断片でも要素の間に空白を足さない' do
+        expect(described_class.rewrite(list, fragment: true).first).to eq rewritten_list
+      end
+    end
+
     context '出力にマーカートークンが一切残らない' do
       let(:html) do
         "<html><head><title>#{marker('t')}T</title></head>" \

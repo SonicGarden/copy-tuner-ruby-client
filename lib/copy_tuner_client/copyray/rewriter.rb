@@ -9,6 +9,9 @@ module CopyTunerClient
     module Rewriter
       DATA_ATTR = 'data-copyray-key'.freeze
 
+      SAVE_OPTIONS_WITHOUT_FORMAT =
+        Nokogiri::XML::Node::SaveOptions::DEFAULT_HTML & ~Nokogiri::XML::Node::SaveOptions::FORMAT
+
       # NOTE: マーカーを含む巨大 HTML を Nokogiri で parse/traverse/再シリアライズすると
       # サイズに比例して重くなる（実測 ~1MB で 167ms, ~3MB で 514ms）。development 限定機能で
       # レスポンスを大きく悪化させないため、この閾値超では Nokogiri を通さず可視トークン除去のみ行う。
@@ -68,7 +71,7 @@ module CopyTunerClient
           # NOTE: Nokogiri 走査はテキストノード親要素・属性値への属性付与とノード単位の除去を担うが、
           # serialize 時の正規化（エンティティ復元等）でトークンが復活しうる縁を塞ぐため、
           # 最終出力にもう一度 gsub をかけて残留トークンを保険で全除去する（可視トークンの除去漏れは画面に出るため）。
-          strip_markers(doc.to_html)
+          strip_markers(doc.to_html(save_with: SAVE_OPTIONS_WITHOUT_FORMAT))
         end
 
         # NOTE: logger 未設定の構成でもフォールバック自体が落ちないよう nil ガードする。
